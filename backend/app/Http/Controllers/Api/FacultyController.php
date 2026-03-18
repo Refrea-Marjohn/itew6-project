@@ -1,0 +1,167 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\User;
+use App\Models\Faculty;
+use App\Models\FacultyAssignment;
+use App\Models\Student;
+use App\Support\Audit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
+
+class FacultyController extends Controller
+{
+    public function index()
+    {
+        $faculty = User::where('role', 'faculty')
+            ->with(['faculty'])
+            ->orderBy('last_name', 'asc')
+            ->get();
+
+        return response()->json([
+            'faculty' => $faculty
+        ]);
+    }
+
+    public function update(Request $request, $id)
+    {
+        $faculty = User::where('role', 'faculty')->find($id);
+        if (!$faculty) {
+            return response()->json([
+                'message' => 'Faculty not found'
+            ], 404);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'email', 'max:255', 'unique:users,email,' . $id],
+            'department' => ['nullable', 'string', 'max:255'],
+            'specialization' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'message' => 'Validation failed',
+                'errors' => $validator->errors()
+            ], 422);
+        }
+
+        $faculty->update([
+            'name' => $request->name,
+            'email' => $request->email,
+        ]);
+
+        // Update or create faculty details
+        if ($faculty->faculty) {
+            $faculty->faculty->update([
+                'department' => $request->department,
+                'specialization' => $request->specialization,
+            ]);
+        } else {
+            Faculty::create([
+                'user_id' => $faculty->id,
+                'department' => $request->department,
+                'specialization' => $request->specialization,
+            ]);
+        }
+
+        Audit::log($request->user(), 'update_faculty', [
+            'faculty_id' => $faculty->id,
+            'name' => $faculty->name
+        ]);
+
+        return response()->json([
+            'message' => 'Faculty updated successfully',
+            'faculty' => $faculty->fresh()
+        ]);
+    }
+
+    public function destroy($id)
+    {
+        $faculty = User::where('role', 'faculty')->find($id);
+        if (!$faculty) {
+            return response()->json([
+                'message' => 'Faculty not found'
+            ], 404);
+        }
+
+        $facultyName = $faculty->name;
+        $faculty->delete();
+
+        Audit::log($request->user(), 'delete_faculty', [
+            'faculty_id' => $id,
+            'name' => $facultyName
+        ]);
+
+        return response()->json([
+            'message' => 'Faculty deleted successfully'
+        ]);
+    }
+
+    public function submitGrade(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'student_id' => ['required', 'exists:students,id'],
+            'subject_id' => ['required', 'exists:subjects,id'],
+            'grade' => ['required', 'numeric', 'min:0', 'max:5'],
+            'semester' => ['required', 'string'],
+            'school_year' => ['required', 'string'],
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'message' => 'Validation failed',
+                'errors' => $validator->errors()
+            ], 422);
+        }
+
+        // Check if grade already exists
+        $existingGrade = \App\Models\StudentAcademicHistory::where([
+            'student_id' => $request->student_id,
+            'subject_id' => $request->subject_id,
+            'semester' => $request->semester,
+            'school_year' => $request->school_year,
+        ])->first();
+
+        if ($existingGrade) {
+            $existingGrade->update([
+                'grade' => $request->grade,
+            ]);
+        } else {
+            \App\Models\StudentAcademicHistory::create([
+                'student_id' => $request->student_id,
+                'subject_id' => $request->subject_id,
+                'grade' => $request->grade,
+                'semester' => $request->semester,
+                'school_year' => $request->school_year,
+            ]);
+        }
+
+        Audit::log($request->user(), 'submit_grade', [
+            'student_id' => $request->student_id,
+            'subject_id' => $request->subject_id,
+            'grade' => $request->grade
+        ]);
+
+        return response()->json([
+            'message' => 'Grade submitted successfully'
+        ]);
+    }
+
+    public function myGradeSubmissions(Request $request)
+    {
+        $grades = \App\Models\StudentAcademicHistory::with(['student', 'subject'])
+            ->whereHas('subject.facultyAssignments', function ($q) use ($request) {
+                $q->where('faculty_id', $request->user()->id);
+            })
+            ->orderBy('created_at', 'desc')
+            ->limit(50)
+            ->get();
+
+        return response()->json([
+            'grades' => $grades
+        ]);
+    }
+}
