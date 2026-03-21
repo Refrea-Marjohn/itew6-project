@@ -28,6 +28,7 @@ class Student extends Model
         'course_id',
         'section_id',
         'year_level',
+        'enrollment_status',
         'overall_gpa',
     ];
 

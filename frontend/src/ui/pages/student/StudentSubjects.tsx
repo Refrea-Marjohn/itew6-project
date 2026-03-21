@@ -1,18 +1,22 @@
 import { useEffect, useState } from 'react'
 import { DashboardLayout } from '../../DashboardLayout'
 import { apiFetch } from '../../auth'
+import { readPageCache, writePageCache } from '../../pageCache'
 
 export function StudentSubjects() {
-  const [items, setItems] = useState<Array<{ subject_code: string; subject_name: string; units: number }> | null>(null)
-  const [loading, setLoading] = useState(true)
+  const cached = readPageCache<Array<{ subject_code: string; subject_name: string; units: number }>>('student.subjects')
+  const [items, setItems] = useState<Array<{ subject_code: string; subject_name: string; units: number }> | null>(cached ?? null)
+  const [loading, setLoading] = useState(!cached)
 
   useEffect(() => {
-    setLoading(true)
+    if (!cached) setLoading(true)
     apiFetch('/api/dashboard/student')
       .then(async (res) => {
         if (!res.ok) return
         const json = (await res.json()) as any
-        setItems(Array.isArray(json?.subjects) ? json.subjects : [])
+        const payload = Array.isArray(json?.subjects) ? json.subjects : []
+        setItems(payload)
+        writePageCache('student.subjects', payload, 120_000)
       })
       .finally(() => setLoading(false))
   }, [])

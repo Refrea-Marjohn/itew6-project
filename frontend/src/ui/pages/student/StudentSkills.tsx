@@ -1,18 +1,22 @@
 import { useEffect, useState } from 'react'
 import { DashboardLayout } from '../../DashboardLayout'
 import { apiFetch } from '../../auth'
+import { readPageCache, writePageCache } from '../../pageCache'
 
 export function StudentSkills() {
-  const [items, setItems] = useState<Array<{ skill_name: string | null; skill_category: string | null; skill_level: string | null }> | null>(null)
-  const [loading, setLoading] = useState(true)
+  const cached = readPageCache<Array<{ skill_name: string | null; skill_category: string | null; skill_level: string | null }>>('student.skills')
+  const [items, setItems] = useState<Array<{ skill_name: string | null; skill_category: string | null; skill_level: string | null }> | null>(cached ?? null)
+  const [loading, setLoading] = useState(!cached)
 
   useEffect(() => {
-    setLoading(true)
+    if (!cached) setLoading(true)
     apiFetch('/api/dashboard/student')
       .then(async (res) => {
         if (!res.ok) return
         const json = (await res.json()) as any
-        setItems(Array.isArray(json?.skills) ? json.skills : [])
+        const payload = Array.isArray(json?.skills) ? json.skills : []
+        setItems(payload)
+        writePageCache('student.skills', payload, 120_000)
       })
       .finally(() => setLoading(false))
   }, [])

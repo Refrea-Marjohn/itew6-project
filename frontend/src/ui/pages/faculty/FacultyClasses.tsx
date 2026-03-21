@@ -1,18 +1,22 @@
 import { useEffect, useState } from 'react'
 import { DashboardLayout } from '../../DashboardLayout'
 import { apiFetch } from '../../auth'
+import { readPageCache, writePageCache } from '../../pageCache'
 
 export function FacultyClasses() {
-  const [items, setItems] = useState<Array<any> | null>(null)
-  const [loading, setLoading] = useState(true)
+  const cached = readPageCache<Array<any>>('faculty.schedule')
+  const [items, setItems] = useState<Array<any> | null>(cached ?? null)
+  const [loading, setLoading] = useState(!cached)
 
   useEffect(() => {
-    setLoading(true)
+    if (!cached) setLoading(true)
     apiFetch('/api/dashboard/faculty')
       .then(async (res) => {
         if (!res.ok) return
         const json = (await res.json()) as any
-        setItems(Array.isArray(json?.schedule) ? json.schedule : [])
+        const payload = Array.isArray(json?.schedule) ? json.schedule : []
+        setItems(payload)
+        writePageCache('faculty.schedule', payload, 120_000)
       })
       .finally(() => setLoading(false))
   }, [])

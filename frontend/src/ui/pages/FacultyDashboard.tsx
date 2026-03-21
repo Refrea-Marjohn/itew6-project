@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import api from '../../api'
 import { DashboardLayout } from '../DashboardLayout'
+import { readPageCache, writePageCache } from '../pageCache'
 
 type Payload = {
   summary: { 
@@ -123,7 +124,7 @@ function FacultyCalendarWidget() {
         {days.map((day, index) => (
           <div
             key={index}
-            onClick={() => day && console.log(`Selected: ${monthNames[currentDate.getMonth()]} ${day}, ${currentDate.getFullYear()}`)}
+            onClick={() => day && undefined}
             style={{
               aspectRatio: '1',
               display: 'flex',
@@ -172,14 +173,18 @@ function FacultyCalendarWidget() {
 }
 
 export function FacultyDashboard() {
-  const [data, setData] = useState<Payload | null>(null)
-  const [loading, setLoading] = useState(true)
+  const cached = readPageCache<Payload>('faculty.dashboard')
+  const [data, setData] = useState<Payload | null>(cached)
+  const [loading, setLoading] = useState(!cached)
+  const nextSchedule = data?.schedule?.[0] ?? null
 
   useEffect(() => {
-    setLoading(true)
+    if (!cached) setLoading(true)
     api.get('/api/dashboard/faculty')
       .then((res) => {
-        setData(res.data as Payload)
+        const payload = res.data as Payload
+        setData(payload)
+        writePageCache('faculty.dashboard', payload, 60_000)
       })
       .catch(() => {
         setData(null)
@@ -196,13 +201,13 @@ export function FacultyDashboard() {
             <div className="panel-subtitle">Academic performance & teaching load</div>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-            <button type="button" className="btn-sm btn-outline">
+            <button type="button" className="btn-sm btn-outline" disabled title="Endpoint not yet wired">
               Submit Grades
             </button>
-            <button type="button" className="btn-sm btn-outline">
+            <button type="button" className="btn-sm btn-outline" disabled title="Endpoint not yet wired">
               Class Record
             </button>
-            <button type="button" className="btn-sm btn-outline">
+            <button type="button" className="btn-sm btn-outline" disabled title="Endpoint not yet wired">
               Announcement
             </button>
           </div>
@@ -338,41 +343,60 @@ export function FacultyDashboard() {
         </div>
 
         <div className="calendar-card">
-          <FacultyCalendarWidget />
+          <div className="section-heading">Next Schedule</div>
+          {loading ? (
+            <div className="mini-empty">Loading…</div>
+          ) : nextSchedule ? (
+            <div className="mini-list">
+              <div className="mini-item">
+                <span>{nextSchedule.subject_code ?? nextSchedule.subject_name ?? 'Class'}</span>
+                <span className="badge-soft amber">{nextSchedule.schedule_day ?? 'Day'}</span>
+              </div>
+              <div className="mini-item">
+                <span>Time</span>
+                <span className="badge-soft blue">
+                  {nextSchedule.start_time ? nextSchedule.start_time : '—'}
+                  {nextSchedule.end_time ? `-${nextSchedule.end_time}` : ''}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <FacultyCalendarWidget />
+          )}
         </div>
 
         <div className="schedule-card">
-          <div className="section-heading">Quick Actions</div>
+          <div className="section-heading">Teaching Snapshot</div>
           <div className="mini-list">
             <div className="mini-item">
-              <span>Grade Entry</span>
-              <span className="badge-soft amber">3 pending</span>
+              <span>Assigned Subjects</span>
+              <span className="badge-soft blue">{data?.summary.totalAssignedSubjects ?? 0}</span>
             </div>
             <div className="mini-item">
-              <span>Attendance</span>
-              <span className="badge-soft green">Today</span>
+              <span>Students Handled</span>
+              <span className="badge-soft green">{data?.summary.totalStudentsHandled ?? 0}</span>
             </div>
             <div className="mini-item">
-              <span>Reports</span>
-              <span className="badge-soft gray">View</span>
+              <span>Upcoming Classes</span>
+              <span className="badge-soft amber">{data?.summary.upcomingClasses ?? 0}</span>
             </div>
           </div>
         </div>
 
         <div className="reminders-card">
-          <div className="section-heading">Academic Tasks</div>
+          <div className="section-heading">Schedule Snapshot</div>
           <div className="mini-list">
             <div className="mini-item">
-              <span>Midterm Grades</span>
-              <span className="badge-soft red">Due Soon</span>
+              <span>Total Schedule Entries</span>
+              <span className="badge-soft blue">{data?.schedule?.length ?? 0}</span>
             </div>
             <div className="mini-item">
-              <span>Faculty Meeting</span>
-              <span className="badge-soft amber">Friday</span>
+              <span>Next Class Day</span>
+              <span className="badge-soft amber">{nextSchedule?.schedule_day ?? '—'}</span>
             </div>
             <div className="mini-item">
-              <span>Curriculum Review</span>
-              <span className="badge-soft green">Next Week</span>
+              <span>Next Section</span>
+              <span className="badge-soft green">{nextSchedule?.section_name ?? '—'}</span>
             </div>
           </div>
         </div>

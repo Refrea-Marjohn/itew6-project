@@ -11,6 +11,7 @@ import { DeanScheduling } from './pages/dean/DeanScheduling'
 import { DeanEvents } from './pages/dean/DeanEvents'
 import { DeanReports } from './pages/dean/DeanReports'
 import { FacultyClasses } from './pages/faculty/FacultyClasses'
+import { FacultyGrades } from './pages/faculty/FacultyGrades'
 import { FacultyStudents } from './pages/faculty/FacultyStudents'
 import { FacultySchedule } from './pages/faculty/FacultySchedule'
 import { StudentProfile } from './pages/student/StudentProfile'
@@ -35,6 +36,7 @@ export function App() {
         <Route element={<RequireAuth allow={['faculty']} />}>
           <Route path="/faculty" element={<FacultyDashboard />} />
           <Route path="/faculty/classes" element={<FacultyClasses />} />
+          <Route path="/faculty/grades" element={<FacultyGrades />} />
           <Route path="/faculty/students" element={<FacultyStudents />} />
           <Route path="/faculty/schedule" element={<FacultySchedule />} />
         </Route>

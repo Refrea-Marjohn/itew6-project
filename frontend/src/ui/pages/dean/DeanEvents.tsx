@@ -1,18 +1,22 @@
 import { useEffect, useState } from 'react'
 import { DashboardLayout } from '../../DashboardLayout'
 import { apiFetch } from '../../auth'
+import { readPageCache, writePageCache } from '../../pageCache'
 
 export function DeanEvents() {
-  const [items, setItems] = useState<any[] | null>(null)
-  const [loading, setLoading] = useState(true)
+  const cached = readPageCache<any[]>('dean.events')
+  const [items, setItems] = useState<any[] | null>(cached)
+  const [loading, setLoading] = useState(!cached)
 
   useEffect(() => {
-    setLoading(true)
+    if (!cached) setLoading(true)
     apiFetch('/api/events')
       .then(async (res) => {
         if (!res.ok) return
         const json = (await res.json()) as any
-        setItems(Array.isArray(json?.items) ? json.items : [])
+        const payload = Array.isArray(json?.items) ? json.items : []
+        setItems(payload)
+        writePageCache('dean.events', payload)
       })
       .finally(() => setLoading(false))
   }, [])

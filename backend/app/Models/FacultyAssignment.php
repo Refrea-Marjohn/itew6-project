@@ -18,6 +18,10 @@ class FacultyAssignment extends Model
         'section_id',
         'semester',
         'school_year',
+        'room',
+        'schedule_day',
+        'start_time',
+        'end_time',
     ];
 
     public function faculty(): BelongsTo

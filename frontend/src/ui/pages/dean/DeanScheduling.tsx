@@ -1,17 +1,21 @@
 import { useEffect, useState } from 'react'
 import { DashboardLayout } from '../../DashboardLayout'
 import { apiFetch } from '../../auth'
+import { readPageCache, writePageCache } from '../../pageCache'
 
 export function DeanScheduling() {
-  const [data, setData] = useState<any | null>(null)
-  const [loading, setLoading] = useState(true)
+  const cached = readPageCache<any>('dean.scheduling')
+  const [data, setData] = useState<any | null>(cached)
+  const [loading, setLoading] = useState(!cached)
 
   useEffect(() => {
-    setLoading(true)
+    if (!cached) setLoading(true)
     apiFetch('/api/dashboard/dean')
       .then(async (res) => {
         if (!res.ok) return
-        setData((await res.json()) as any)
+        const payload = (await res.json()) as any
+        setData(payload)
+        writePageCache('dean.scheduling', payload)
       })
       .finally(() => setLoading(false))
   }, [])

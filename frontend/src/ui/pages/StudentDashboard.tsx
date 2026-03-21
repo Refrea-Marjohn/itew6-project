@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import api from '../../api'
 import { DashboardLayout } from '../DashboardLayout'
+import { readPageCache, writePageCache } from '../pageCache'
 
 type Payload = {
   profile: {
@@ -171,14 +172,17 @@ function StudentCalendarWidget() {
 }
 
 export function StudentDashboard() {
-  const [data, setData] = useState<Payload | null>(null)
-  const [loading, setLoading] = useState(true)
+  const cached = readPageCache<Payload>('student.dashboard')
+  const [data, setData] = useState<Payload | null>(cached)
+  const [loading, setLoading] = useState(!cached)
 
   useEffect(() => {
-    setLoading(true)
+    if (!cached) setLoading(true)
     api.get('/api/dashboard/student')
       .then((res) => {
-        setData(res.data as Payload)
+        const payload = res.data as Payload
+        setData(payload)
+        writePageCache('student.dashboard', payload, 60_000)
       })
       .catch(() => {
         setData(null)

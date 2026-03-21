@@ -34,4 +34,10 @@ class Subject extends Model
     {
         return $this->hasMany(FacultyAssignment::class);
     }
+
+    // Used by FacultyController@myGradeSubmissions (whereHas('subject.facultyAssignments', ...)).
+    public function facultyAssignments(): HasMany
+    {
+        return $this->hasMany(FacultyAssignment::class, 'subject_id', 'id');
+    }
 }

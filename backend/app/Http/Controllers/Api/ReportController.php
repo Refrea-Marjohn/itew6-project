@@ -245,8 +245,8 @@ class ReportController extends Controller
     public function basketballQualifications(Request $request): JsonResponse
     {
         $minHeight = $request->min_height ?? 170;
-        $students = Student::with(['skills'])
-            ->whereHas('skills', function ($q) {
+        $students = Student::with(['skills.skill', 'course', 'section', 'violations'])
+            ->whereHas('skills.skill', function ($q) {
                 $q->where('skill_name', 'like', '%basketball%');
             })
             ->where('height', '>=', $minHeight)
@@ -272,8 +272,8 @@ class ReportController extends Controller
     public function programmingQualifications(Request $request): JsonResponse
     {
         $minGPA = $request->min_gpa ?? 2.0;
-        $students = Student::with(['skills'])
-            ->whereHas('skills', function ($q) {
+        $students = Student::with(['skills.skill', 'course', 'section', 'violations'])
+            ->whereHas('skills.skill', function ($q) {
                 $q->where('skill_name', 'like', '%programming%');
             })
             ->where('overall_gpa', '>=', $minGPA)
@@ -294,7 +294,7 @@ class ReportController extends Controller
 
     public function leadershipQualifications(Request $request): JsonResponse
     {
-        $students = Student::with(['affiliations'])
+        $students = Student::with(['affiliations', 'course', 'section', 'violations'])
             ->whereHas('affiliations', function ($q) {
                 $q->where('organization_name', 'like', '%council%')
                   ->orWhere('role', 'like', '%president%')
@@ -335,7 +335,7 @@ class ReportController extends Controller
 
     public function noViolations(): JsonResponse
     {
-        $students = Student::with(['course', 'section'])
+        $students = Student::with(['course', 'section', 'violations'])
             ->whereDoesntHave('violations')
             ->get();
 
@@ -347,7 +347,7 @@ class ReportController extends Controller
 
     public function topPerforming(): JsonResponse
     {
-        $students = Student::with(['course', 'section'])
+        $students = Student::with(['course', 'section', 'violations', 'skills.skill'])
             ->where('overall_gpa', '>=', 3.5)
             ->orderByDesc('overall_gpa')
             ->limit(50)
