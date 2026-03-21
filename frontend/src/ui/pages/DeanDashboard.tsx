@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import api from '../../api'
 import { DashboardLayout } from '../DashboardLayout'
+import { readPageCache, writePageCache } from '../pageCache'
 
 type Payload = {
   summary: {
@@ -106,7 +107,7 @@ function CalendarWidget() {
         {days.map((day, index) => (
           <div
             key={index}
-            onClick={() => day && console.log(`Selected: ${monthNames[currentDate.getMonth()]} ${day}, ${currentDate.getFullYear()}`)}
+            onClick={() => day && undefined}
             style={{
               aspectRatio: '1',
               display: 'flex',
@@ -155,14 +156,19 @@ function CalendarWidget() {
 }
 
 export function DeanDashboard() {
-  const [data, setData] = useState<Payload | null>(null)
-  const [loading, setLoading] = useState(true)
+  const cached = readPageCache<Payload>('dean.dashboard')
+  const [data, setData] = useState<Payload | null>(cached)
+  const [loading, setLoading] = useState(!cached)
+  const nextEvent = data?.upcomingEvents?.[0] ?? null
+  const latestAudit = data?.auditLogs?.[0] ?? null
 
   useEffect(() => {
-    setLoading(true)
+    if (!data) setLoading(true)
     api.get('/api/dashboard/dean')
       .then((res) => {
-        setData(res.data as Payload)
+        const payload = res.data as Payload
+        setData(payload)
+        writePageCache('dean.dashboard', payload)
       })
       .catch(() => {
         setData(null)
@@ -179,16 +185,16 @@ export function DeanDashboard() {
             <div className="panel-subtitle">Live summary pulled from the database</div>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-            <button type="button" className="btn-sm btn-outline">
+            <button type="button" className="btn-sm btn-outline" disabled title="Create endpoint not yet wired">
               Add Student
             </button>
-            <button type="button" className="btn-sm btn-outline">
+            <button type="button" className="btn-sm btn-outline" disabled title="Create endpoint not yet wired">
               Add Faculty
             </button>
-            <button type="button" className="btn-sm btn-outline">
+            <button type="button" className="btn-sm btn-outline" disabled title="Create endpoint not yet wired">
               Create Event
             </button>
-            <button type="button" className="btn-sm btn-outline">
+            <button type="button" className="btn-sm btn-outline" disabled title="Create endpoint not yet wired">
               Manage Curriculum
             </button>
           </div>
@@ -324,33 +330,61 @@ export function DeanDashboard() {
         </div>
 
         <div className="calendar-card">
-          <CalendarWidget />
+          <div className="section-heading">Next Event</div>
+          {loading ? (
+            <div className="mini-empty">Loading…</div>
+          ) : nextEvent ? (
+            <div className="mini-list">
+              <div className="mini-item">
+                <span>{nextEvent.event_name}</span>
+                <span className="badge-soft amber">{nextEvent.category ?? 'Event'}</span>
+              </div>
+              <div className="mini-item">
+                <span>Date</span>
+                <span className="badge-soft blue">
+                  {nextEvent.event_date ? new Date(nextEvent.event_date).toLocaleDateString() : '—'}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <CalendarWidget />
+          )}
         </div>
 
         <div className="schedule-card">
-          <div className="section-heading">Schedule</div>
-          <div className="mini-list">
-            <div className="mini-item">
-              <span>12:00</span>
-              <span className="badge-soft green">Meeting</span>
+          <div className="section-heading">Recent Activity</div>
+          {latestAudit ? (
+            <div className="mini-list">
+              <div className="mini-item">
+                <span>Action</span>
+                <span className="badge-soft gray">{latestAudit.action}</span>
+              </div>
+              <div className="mini-item">
+                <span>When</span>
+                <span className="badge-soft amber">
+                  {latestAudit.created_at ? new Date(latestAudit.created_at).toLocaleString() : '—'}
+                </span>
+              </div>
             </div>
-            <div className="mini-item">
-              <span>14:30</span>
-              <span className="badge-soft amber">Review</span>
-            </div>
-          </div>
+          ) : (
+            <div className="mini-empty">No audit activity.</div>
+          )}
         </div>
 
         <div className="reminders-card">
-          <div className="section-heading">Reminders</div>
+          <div className="section-heading">System Totals</div>
           <div className="mini-list">
             <div className="mini-item">
-              <span>Approve Forms</span>
-              <span className="badge-soft red">Due</span>
+              <span>Students</span>
+              <span className="badge-soft blue">{data?.summary.totalStudents ?? 0}</span>
             </div>
             <div className="mini-item">
-              <span>Budget</span>
-              <span className="badge-soft amber">Soon</span>
+              <span>Faculty</span>
+              <span className="badge-soft green">{data?.summary.totalFaculty ?? 0}</span>
+            </div>
+            <div className="mini-item">
+              <span>Enrolled</span>
+              <span className="badge-soft amber">{data?.summary.totalEnrolledStudents ?? 0}</span>
             </div>
           </div>
         </div>

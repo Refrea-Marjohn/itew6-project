@@ -10,6 +10,8 @@ class Faculty extends Model
 {
     use HasFactory;
 
+    protected $table = 'faculty';
+
     protected $fillable = [
         'first_name',
         'last_name',

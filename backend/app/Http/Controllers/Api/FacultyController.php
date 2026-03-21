@@ -9,15 +9,35 @@ use App\Models\FacultyAssignment;
 use App\Models\Student;
 use App\Support\Audit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
 class FacultyController extends Controller
 {
+    private function resolveFacultyId(Request $request): int
+    {
+        $user = $request->user();
+        if (!$user) {
+            return 0;
+        }
+
+        $facultyId = (int) $user->id;
+        try {
+            $row = DB::table('faculty')->select('id')->where('email', $user->email)->first();
+            if ($row && isset($row->id)) {
+                $facultyId = (int) $row->id;
+            }
+        } catch (\Throwable) {
+        }
+
+        return $facultyId;
+    }
+
     public function index()
     {
         $faculty = User::where('role', 'faculty')
             ->with(['faculty'])
-            ->orderBy('last_name', 'asc')
+            ->orderBy('name', 'asc')
             ->get();
 
         return response()->json([
@@ -78,7 +98,7 @@ class FacultyController extends Controller
         ]);
     }
 
-    public function destroy($id)
+    public function destroy(Request $request, $id)
     {
         $faculty = User::where('role', 'faculty')->find($id);
         if (!$faculty) {
@@ -102,6 +122,11 @@ class FacultyController extends Controller
 
     public function submitGrade(Request $request)
     {
+        $facultyId = $this->resolveFacultyId($request);
+        if (!$facultyId) {
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
+
         $validator = Validator::make($request->all(), [
             'student_id' => ['required', 'exists:students,id'],
             'subject_id' => ['required', 'exists:subjects,id'],
@@ -115,6 +140,27 @@ class FacultyController extends Controller
                 'message' => 'Validation failed',
                 'errors' => $validator->errors()
             ], 422);
+        }
+
+        // Enforce faculty assignment: faculty must teach the subject for the student's section.
+        try {
+            $student = DB::table('students')->select('id', 'section_id')->where('id', (int) $request->student_id)->first();
+            $sectionId = (int) ($student->section_id ?? 0);
+            if (!$sectionId) {
+                return response()->json(['message' => 'Student section not found.'], 422);
+            }
+
+            $hasAssignment = DB::table('faculty_assignments')
+                ->where('faculty_id', $facultyId)
+                ->where('subject_id', (int) $request->subject_id)
+                ->where('section_id', $sectionId)
+                ->exists();
+
+            if (!$hasAssignment) {
+                return response()->json(['message' => 'Forbidden. You are not assigned to this subject/section.'], 403);
+            }
+        } catch (\Throwable) {
+            return response()->json(['message' => 'Unable to validate faculty assignment.'], 500);
         }
 
         // Check if grade already exists
@@ -152,9 +198,14 @@ class FacultyController extends Controller
 
     public function myGradeSubmissions(Request $request)
     {
+        $facultyId = $this->resolveFacultyId($request);
+        if (!$facultyId) {
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
+
         $grades = \App\Models\StudentAcademicHistory::with(['student', 'subject'])
-            ->whereHas('subject.facultyAssignments', function ($q) use ($request) {
-                $q->where('faculty_id', $request->user()->id);
+            ->whereHas('subject.facultyAssignments', function ($q) use ($facultyId) {
+                $q->where('faculty_id', $facultyId);
             })
             ->orderBy('created_at', 'desc')
             ->limit(50)

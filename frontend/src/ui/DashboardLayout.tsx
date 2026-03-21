@@ -21,6 +21,7 @@ function roleToSidebar(role: Role): SidebarItem[] {
       { key: 'dashboard', label: 'Dashboard', to: '/faculty', icon: '▦' },
       { key: 'classes', label: 'My Classes', to: '/faculty/classes', icon: '▣' },
       { key: 'students', label: 'Students', to: '/faculty/students', icon: '✦' },
+      { key: 'grades', label: 'Grade Entry', to: '/faculty/grades', icon: '⬚' },
       { key: 'schedule', label: 'Schedule', to: '/faculty/schedule', icon: '⏱' },
     ]
   }

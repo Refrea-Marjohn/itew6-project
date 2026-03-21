@@ -36,7 +36,16 @@ class DashboardController extends Controller
         $totalFaculty = (int) DB::table('users')->where('role', 'faculty')->count();
         $totalCourses = $this->safeCount('courses');
         $totalEvents = $this->safeCount('events');
-        $totalEnrolled = $this->safeCount('enrollments');
+        $totalEnrolled = 0;
+        if ($this->has('students')) {
+            try {
+                $totalEnrolled = (int) DB::table('students')
+                    ->where('enrollment_status', 'Enrolled')
+                    ->count();
+            } catch (\Throwable) {
+                $totalEnrolled = 0;
+            }
+        }
 
         $recentStudents = DB::table('users')
             ->select('id', 'name', 'email', 'created_at')
@@ -62,7 +71,7 @@ class DashboardController extends Controller
         if ($this->has('events')) {
             try {
                 $upcomingEvents = DB::table('events')
-                    ->select('event_id', 'event_name', 'category', 'event_date')
+                    ->select('id as event_id', 'event_name', 'category', 'event_date', 'location')
                     ->orderBy('event_date')
                     ->limit(8)
                     ->get();
@@ -71,11 +80,11 @@ class DashboardController extends Controller
         }
 
         $enrollmentStats = [];
-        if ($this->has('enrollments') && $this->has('students') && $this->has('courses')) {
+        if ($this->has('students') && $this->has('courses')) {
             try {
-                $enrollmentStats = DB::table('enrollments as e')
-                    ->join('students as s', 's.student_id', '=', 'e.student_id')
-                    ->join('courses as c', 'c.course_id', '=', 's.course_id')
+                $enrollmentStats = DB::table('students as s')
+                    ->join('courses as c', 'c.id', '=', 's.course_id')
+                    ->where('s.enrollment_status', 'Enrolled')
                     ->select('c.course_name', 's.year_level', DB::raw('COUNT(*) as total'))
                     ->groupBy('c.course_name', 's.year_level')
                     ->orderByDesc('total')
@@ -106,14 +115,14 @@ class DashboardController extends Controller
     {
         $user = $request->user();
 
-        // If you have a separate faculty table, map it by user_id; fallback to user id.
+        // Map logged-in faculty user to domain faculty row by email.
         $facultyId = (int) $user->id;
         if ($this->has('faculty')) {
             try {
-                $row = DB::table('faculty')->select('faculty_id')->where('user_id', $user->id)->first();
-                if ($row && isset($row->faculty_id)) {
-                    $facultyId = (int) $row->faculty_id;
-                }
+                $row = DB::table('faculty')->select('id')->where('email', $user->email)->first();
+                if ($row && isset($row->id)) {
+                    $facultyId = (int) $row->id;
+                } 
             } catch (\Throwable) {
             }
         }
@@ -134,15 +143,27 @@ class DashboardController extends Controller
                     $summary['totalStudentsHandled'] = (int) DB::table('faculty_assignments as fa')
                         ->join('students as s', 's.section_id', '=', 'fa.section_id')
                         ->where('fa.faculty_id', $facultyId)
-                        ->distinct('s.student_id')
-                        ->count('s.student_id');
+                        ->distinct('s.id')
+                        ->count('s.id');
                 }
 
                 $schedule = DB::table('faculty_assignments as fa')
-                    ->leftJoin('subjects as sub', 'sub.subject_id', '=', 'fa.subject_id')
-                    ->leftJoin('sections as sec', 'sec.section_id', '=', 'fa.section_id')
+                    ->leftJoin('subjects as sub', 'sub.id', '=', 'fa.subject_id')
+                    ->leftJoin('sections as sec', 'sec.id', '=', 'fa.section_id')
                     ->where('fa.faculty_id', $facultyId)
-                    ->select('fa.assignment_id', 'sub.subject_code', 'sub.subject_name', 'sec.section_name', 'fa.room', 'fa.schedule_day', 'fa.start_time', 'fa.end_time', 'fa.school_year', 'fa.section_id')
+                    ->select(
+                        'fa.id as assignment_id',
+                        'fa.subject_id',
+                        'sub.subject_code',
+                        'sub.subject_name',
+                        'sec.section_name',
+                        'fa.room',
+                        'fa.schedule_day',
+                        'fa.start_time',
+                        'fa.end_time',
+                        'fa.school_year',
+                        'fa.section_id'
+                    )
                     ->orderBy('fa.schedule_day')
                     ->orderBy('fa.start_time')
                     ->limit(25)
@@ -157,7 +178,7 @@ class DashboardController extends Controller
                 $sectionId = (int) ($schedule[0]->section_id ?? 0);
                 if ($sectionId) {
                     $students = DB::table('students')
-                        ->select('student_id', 'student_number', 'first_name', 'last_name', 'year_level')
+                        ->select('id', 'id as student_id', 'student_number', 'first_name', 'last_name', 'section_id', 'year_level')
                         ->where('section_id', $sectionId)
                         ->orderBy('last_name')
                         ->limit(25)
@@ -181,35 +202,78 @@ class DashboardController extends Controller
         $student = null;
         if ($this->has('students')) {
             try {
-                $student = DB::table('students')->where('user_id', $user->id)->first();
-                if (!$student) {
-                    $student = DB::table('students')->where('email', $user->email)->first();
+                // Your current migration maps student <-> auth user by shared `email`.
+                // Only attempt `user_id` if that column exists (compat with older setups).
+                $student = DB::table('students')->where('email', $user->email)->first();
+                if (! $student) {
+                    if (Schema::hasColumn('students', 'user_id')) {
+                        $student = DB::table('students')->where('user_id', $user->id)->first();
+                    }
                 }
             } catch (\Throwable) {
+                $student = null;
             }
         }
 
         $gpa = null;
+        $studentId = $student ? (int) ($student->id ?? $student->student_id ?? 0) : 0;
         if ($student && $this->has('student_academic_history')) {
             try {
                 $gpa = DB::table('student_academic_history')
-                    ->where('student_id', $student->student_id)
+                    ->where('student_id', $studentId)
                     ->avg('grade');
             } catch (\Throwable) {
             }
         }
 
+        // Build subjects from your curriculum mapping, since there is no `enrollments` table/migration.
+        // Additionally enrich each subject with the student's latest grade (from student_academic_history).
         $subjects = [];
-        if ($student && $this->has('enrollments') && $this->has('subjects')) {
+        if ($student && $this->has('curriculum') && $this->has('subjects')) {
             try {
-                $subjects = DB::table('enrollments as e')
-                    ->join('subjects as sub', 'sub.subject_id', '=', 'e.subject_id')
-                    ->where('e.student_id', $student->student_id)
-                    ->select('sub.subject_code', 'sub.subject_name', 'sub.units')
+                $curriculumRows = DB::table('curriculum as cur')
+                    ->join('subjects as sub', 'sub.id', '=', 'cur.subject_id')
+                    ->where('cur.course_id', $student->course_id)
+                    ->where('cur.year_level', $student->year_level)
+                    ->select('cur.subject_id', 'sub.subject_code', 'sub.subject_name', 'sub.units')
                     ->orderBy('sub.subject_code')
-                    ->limit(25)
+                    ->limit(50)
                     ->get();
+
+                $subjectIds = collect($curriculumRows)->pluck('subject_id')->filter()->values()->all();
+
+                $latestHistoryBySubjectId = [];
+                if (!empty($subjectIds) && $this->has('student_academic_history')) {
+                    $historyRows = DB::table('student_academic_history')
+                        ->where('student_id', $studentId)
+                        ->whereIn('subject_id', $subjectIds)
+                        ->orderByDesc('created_at')
+                        ->get(['subject_id', 'grade', 'created_at']);
+
+                    foreach ($historyRows as $row) {
+                        $sid = (int) $row->subject_id;
+                        if (!isset($latestHistoryBySubjectId[$sid])) {
+                            $latestHistoryBySubjectId[$sid] = $row;
+                        }
+                    }
+                }
+
+                $subjects = collect($curriculumRows)->map(function ($row) use ($latestHistoryBySubjectId) {
+                    $sid = (int) $row->subject_id;
+                    $hist = $latestHistoryBySubjectId[$sid] ?? null;
+                    $grade = $hist ? (float) $hist->grade : null;
+                    $status = $grade != null ? ($grade >= 3.0 ? 'Passed' : 'Failed') : null;
+
+                    return [
+                        'subject_code' => $row->subject_code,
+                        'subject_name' => $row->subject_name,
+                        'units' => $row->units,
+                        'grade' => $grade,
+                        'status' => $status,
+                    ];
+                })->values()->all();
             } catch (\Throwable) {
+                $subjects = [];
             }
         }
 
@@ -217,8 +281,8 @@ class DashboardController extends Controller
         if ($student && $this->has('student_skills')) {
             try {
                 $skills = DB::table('student_skills as ss')
-                    ->leftJoin('skill_master as sm', 'sm.skill_id', '=', 'ss.skill_id')
-                    ->where('ss.student_id', $student->student_id)
+                    ->leftJoin('skill_master as sm', 'sm.id', '=', 'ss.skill_id')
+                    ->where('ss.student_id', $studentId)
                     ->select('sm.skill_name', 'sm.skill_category', 'ss.skill_level')
                     ->orderByDesc('ss.skill_level')
                     ->limit(20)
@@ -231,7 +295,7 @@ class DashboardController extends Controller
         if ($student && $this->has('student_medical_history')) {
             try {
                 $medical = DB::table('student_medical_history')
-                    ->where('student_id', $student->student_id)
+                    ->where('student_id', $studentId)
                     ->orderByDesc('last_checkup_date')
                     ->first();
             } catch (\Throwable) {
@@ -242,7 +306,7 @@ class DashboardController extends Controller
         if ($student && $this->has('student_violations')) {
             try {
                 $violations = DB::table('student_violations')
-                    ->where('student_id', $student->student_id)
+                    ->where('student_id', $studentId)
                     ->orderByDesc('violation_date')
                     ->limit(10)
                     ->get();
@@ -269,16 +333,29 @@ class DashboardController extends Controller
     public function search(Request $request)
     {
         $q = trim((string) $request->query('q', ''));
-        // When q is empty, return a small "directory" snapshot.
-        // This keeps user pages functional while still supporting search-as-you-type.
+        // Keep this endpoint aligned with your table schemas.
+        // - `students.id` is aliased as `student_id`
+        // - `faculty.id` is aliased as `faculty_id`
+        // - `subjects.id` is aliased as `subject_id`
         if ($q === '') {
             $out = ['students' => [], 'faculty' => [], 'subjects' => []];
 
             if ($this->has('students')) {
                 try {
                     $out['students'] = DB::table('students')
-                        ->select('student_id', 'student_number', 'first_name', 'last_name', 'email', 'course', 'year_level', 'gpa', 'enrollment_status', 'created_at')
-                        ->orderByDesc('created_at')
+                        ->leftJoin('courses as c', 'c.id', '=', 'students.course_id')
+                        ->select(
+                            'students.id as student_id',
+                            'students.student_number',
+                            'students.first_name',
+                            'students.last_name',
+                            'students.email',
+                            'c.course_name as course',
+                            'students.year_level',
+                            'students.overall_gpa as gpa',
+                            'students.created_at'
+                        )
+                        ->orderByDesc('students.created_at')
                         ->limit(200)
                         ->get();
                 } catch (\Throwable) {
@@ -288,8 +365,15 @@ class DashboardController extends Controller
             if ($this->has('faculty')) {
                 try {
                     $out['faculty'] = DB::table('faculty')
-                        ->select('faculty_id', 'first_name', 'last_name', 'department', 'created_at')
-                        ->orderByDesc('created_at')
+                        ->select(
+                            'faculty.id as faculty_id',
+                            'faculty.first_name',
+                            'faculty.last_name',
+                            'faculty.department',
+                            'faculty.email',
+                            'faculty.created_at'
+                        )
+                        ->orderByDesc('faculty.created_at')
                         ->limit(200)
                         ->get();
                 } catch (\Throwable) {
@@ -299,8 +383,8 @@ class DashboardController extends Controller
             if ($this->has('subjects')) {
                 try {
                     $out['subjects'] = DB::table('subjects')
-                        ->select('subject_id', 'subject_code', 'subject_name', 'units')
-                        ->orderBy('subject_code')
+                        ->select('subjects.id as subject_id', 'subjects.subject_code', 'subjects.subject_name', 'subjects.units')
+                        ->orderBy('subjects.subject_code')
                         ->limit(200)
                         ->get();
                 } catch (\Throwable) {
@@ -316,10 +400,10 @@ class DashboardController extends Controller
         if ($this->has('students')) {
             try {
                 $out['students'] = DB::table('students')
-                    ->select('student_id', 'student_number', 'first_name', 'last_name')
-                    ->where('first_name', 'like', $like)
-                    ->orWhere('last_name', 'like', $like)
-                    ->orWhere('student_number', 'like', $like)
+                    ->select('students.id as student_id', 'students.student_number', 'students.first_name', 'students.last_name')
+                    ->where('students.first_name', 'like', $like)
+                    ->orWhere('students.last_name', 'like', $like)
+                    ->orWhere('students.student_number', 'like', $like)
                     ->limit(10)
                     ->get();
             } catch (\Throwable) {
@@ -329,10 +413,10 @@ class DashboardController extends Controller
         if ($this->has('faculty')) {
             try {
                 $out['faculty'] = DB::table('faculty')
-                    ->select('faculty_id', 'first_name', 'last_name', 'department')
-                    ->where('first_name', 'like', $like)
-                    ->orWhere('last_name', 'like', $like)
-                    ->orWhere('department', 'like', $like)
+                    ->select('faculty.id as faculty_id', 'faculty.first_name', 'faculty.last_name', 'faculty.department')
+                    ->where('faculty.first_name', 'like', $like)
+                    ->orWhere('faculty.last_name', 'like', $like)
+                    ->orWhere('faculty.department', 'like', $like)
                     ->limit(10)
                     ->get();
             } catch (\Throwable) {
@@ -342,9 +426,9 @@ class DashboardController extends Controller
         if ($this->has('subjects')) {
             try {
                 $out['subjects'] = DB::table('subjects')
-                    ->select('subject_id', 'subject_code', 'subject_name', 'units')
-                    ->where('subject_code', 'like', $like)
-                    ->orWhere('subject_name', 'like', $like)
+                    ->select('subjects.id as subject_id', 'subjects.subject_code', 'subjects.subject_name')
+                    ->where('subjects.subject_code', 'like', $like)
+                    ->orWhere('subjects.subject_name', 'like', $like)
                     ->limit(10)
                     ->get();
             } catch (\Throwable) {
@@ -362,7 +446,7 @@ class DashboardController extends Controller
 
         try {
             $items = DB::table('events')
-                ->select('event_id', 'event_name', 'category', 'event_date', 'location', 'description')
+                ->select('id as event_id', 'event_name', 'category', 'event_date', 'location', 'description')
                 ->orderBy('event_date')
                 ->limit(100)
                 ->get();
